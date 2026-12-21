@@ -1,0 +1,126 @@
+<Window x:Class="CodexQuotaWidget.ProtectionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="LiQuota · 额度保护" Icon="Assets/LiQuota.ico"
+        Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" FontFamily="{StaticResource UiFont}" FontSize="13"
+        Foreground="{DynamicResource TextPrimary}" Background="{DynamicResource PopupBackground}">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="CheckBox" x:Key="Toggle">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Track" Background="#828993" Width="38" Height="22" CornerRadius="11">
+                            <Ellipse x:Name="Thumb" HorizontalAlignment="Left" Width="16" Height="16" Fill="White" Margin="3"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#0B876C"/>
+                                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#68C6FF"/>
+                                <Setter TargetName="Track" Property="BorderThickness" Value="1"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Track" Property="Opacity" Value=".45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Width" Value="66"/>
+            <Setter Property="Height" Value="29"/>
+            <Setter Property="MaxLength" Value="3"/>
+            <Setter Property="Background" Value="{DynamicResource PopupBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Chevron}"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Opacity" Value=".78"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bg" Property="BorderThickness" Value="1"/><Setter TargetName="Bg" Property="BorderBrush" Value="#68C6FF"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <StackPanel Margin="22,18,22,20">
+        <Grid>
+            <TextBlock FontSize="19" FontWeight="SemiBold" Text="额度保护"/>
+            <CheckBox x:Name="GuardSwitch" Style="{StaticResource Toggle}" AutomationProperties.Name="启用额度保护" HorizontalAlignment="Right"/>
+        </Grid>
+        <TextBlock x:Name="Current" FontSize="12" Margin="0,6,0,14" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+        <Border CornerRadius="10" Padding="14" Background="{DynamicResource CardBackground}">
+            <StackPanel>
+                <StackPanel x:Name="Rules" IsEnabled="{Binding IsChecked, ElementName=GuardSwitch}">
+                    <Grid>
+                        <TextBlock Text="保护范围"/>
+                        <ComboBox x:Name="ScopeBox" HorizontalAlignment="Right" Width="180" Padding="8,5" AutomationProperties.Name="保护范围">
+                            <ComboBoxItem Content="周额度（7 天）"/>
+                            <ComboBoxItem Content="5 小时额度"/>
+                            <ComboBoxItem Content="任一 Codex 额度窗口"/>
+                        </ComboBox>
+                    </Grid>
+                    <Grid Margin="0,14,0,0">
+                        <TextBlock Text="剩余不超过此值时停止任务"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <TextBox x:Name="Limit" AutomationProperties.Name="停止阈值" ToolTip="可输入 0 到 99 的整数"/>
+                            <TextBlock Text="%" Margin="7,0,0,0" Width="16"/>
+                        </StackPanel>
+                    </Grid>
+                    <Grid Margin="0,14,0,0">
+                        <TextBlock Text="额度恢复到阈值以上后自动解锁"/>
+                        <CheckBox x:Name="Auto" Style="{StaticResource Toggle}" AutomationProperties.Name="自动解锁" HorizontalAlignment="Right"/>
+                    </Grid>
+                </StackPanel>
+                <Border Height="1" Background="{DynamicResource PopupBorder}" Margin="0,15"/>
+                <Grid>
+                    <TextBlock Text="检查间隔（10–300 秒）"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBox x:Name="Period" AutomationProperties.Name="检查间隔"/>
+                        <TextBlock Text="秒" Margin="7,0,0,0" Width="16"/>
+                    </StackPanel>
+                </Grid>
+                <Grid Margin="0,14,0,0">
+                    <TextBlock Text="低额度提醒"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <CheckBox x:Name="Warn" Style="{StaticResource Toggle}" AutomationProperties.Name="启用低额度提醒" Margin="0,0,14,0"/>
+                        <TextBox x:Name="WarnAt" IsEnabled="{Binding IsChecked, ElementName=Warn}" AutomationProperties.Name="提醒阈值"/>
+                        <TextBlock Text="%" Margin="7,0,0,0" Width="16"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <TextBlock Margin="1,13,1,0" Foreground="{DynamicResource TextSecondary}" FontSize="12" LineHeight="19" TextWrapping="Wrap"
+            Text="触发后会强制停止当前用户的 Codex 桌面后端，可能丢失未完成的工作。仅支持已识别的 Microsoft Store 版。关闭保护并保存可解除限制。"/>
+        <TextBlock x:Name="Error" Visibility="Collapsed" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="{DynamicResource ErrorText}"/>
+        <Grid Margin="0,17,0,0">
+            <Button Content="恢复默认" HorizontalAlignment="Left" Click="Defaults_Click"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="取消" IsCancel="True" Margin="0,0,8,0"/>
+                <Button Content="保存设置" Foreground="White" Background="#08795F" IsDefault="True" Click="Save_Click"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</Window>

@@ -135,14 +135,18 @@ public sealed class CodexAppServerClient : IDisposable
             return;
         }
 
-        var used = window.TryGetProperty("usedPercent", out var usedElement) && usedElement.TryGetDouble(out var usedValue)
-            ? usedValue
-            : 0;
+        // A missing percentage must never be treated as a healthy reading that releases a lock.
+        if (!window.TryGetProperty("usedPercent", out var usedElement) ||
+            usedElement.ValueKind != JsonValueKind.Number || !usedElement.TryGetDouble(out var used) ||
+            !double.IsFinite(used) || used < 0 || used > 100)
+        {
+            return;
+        }
         var duration = window.TryGetProperty("windowDurationMins", out var durationElement) && durationElement.TryGetInt32(out var durationValue)
             ? durationValue
             : 0;
         DateTimeOffset? resetsAt = null;
-        if (window.TryGetProperty("resetsAt", out var resetElement) && resetElement.TryGetInt64(out var unixSeconds))
+        if (window.TryGetProperty("resetsAt", out var resetElement) && resetElement.ValueKind == JsonValueKind.Number && resetElement.TryGetInt64(out var unixSeconds))
         {
             resetsAt = DateTimeOffset.FromUnixTimeSeconds(unixSeconds);
         }
