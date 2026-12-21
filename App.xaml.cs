@@ -26,7 +26,7 @@ public partial class App : System.Windows.Application
         }
 
         base.OnStartup(e);
-        var settings = AppSettings.Load();
+        var settings = qaDemo && qaOutputPath != null ? new AppSettings() : AppSettings.Load();
         ThemeService.Apply(settings.Theme);
         var window = new MainWindow(settings, qaOutputPath, qaDemo);
         MainWindow = window;

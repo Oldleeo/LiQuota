@@ -110,6 +110,15 @@
                         </ItemsControl>
                     </ScrollViewer>
 
+                    <Border Background="{DynamicResource CardBackground}" CornerRadius="9" Padding="11,9" Margin="0,0,0,7">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock x:Name="GuardTitle" Text="额度保护" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource TextPrimary}"/>
+                                <TextBlock x:Name="GuardDetail" Margin="0,3,0,0" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
+                            </StackPanel>
+                            <Button HorizontalAlignment="Right" Content="设置" VerticalAlignment="Center" Click="Guard_Click" Style="{StaticResource MiniButton}" AutomationProperties.Name="额度保护设置"/>
+                        </Grid>
+                    </Border>
                     <Border Padding="10,7" Margin="0,1,0,7" Background="{DynamicResource ErrorBackground}"
                             CornerRadius="8" Visibility="{Binding HasError, Converter={StaticResource BooleanToVisibilityConverter}}">
                         <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource ErrorText}"

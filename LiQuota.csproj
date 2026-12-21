@@ -25,6 +25,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="System.Management" Version="8.0.0" />
     <Resource Include="Assets\LiQuota.ico" />
     <Compile Remove="tests\**\*.cs" />
   </ItemGroup>

@@ -19,7 +19,9 @@ public partial class MainWindow : Window
     private const string LegacyRunValueName = "CodexQuotaWidget";
     private readonly MainViewModel _viewModel = new();
     private readonly CodexAppServerClient _client = new();
-    private readonly AppSettings _settings;
+    private AppSettings _settings;
+    private readonly Protection _protection;
+    private ProtectionWindow? _options;
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _countdownTimer;
     private readonly DispatcherTimer _dockTimer;
@@ -41,20 +43,24 @@ public partial class MainWindow : Window
         InitializeComponent();
         _qaOutputPath = qaOutputPath;
         _qaDemo = qaDemo;
+        _protection = new Protection(preview: qaOutputPath != null);
+        _protection.Notify += GuardNotification;
+        DrawRule();
         DataContext = _viewModel;
         QuotaPopup.DataContext = _viewModel;
         Opacity = 0;
 
-        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(settings.CheckSeconds) };
         _refreshTimer.Tick += async (_, _) => await RefreshAsync();
         _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _countdownTimer.Tick += (_, _) => _viewModel.Tick();
+        _countdownTimer.Tick += (_, _) => { _viewModel.Tick(); DrawRule(); };
         _dockTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _dockTimer.Tick += (_, _) => UpdateDockPosition();
 
         _client.AccountChanged += Client_AccountChanged;
         SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
         _trayIcon = CreateTrayIcon();
+        _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(OpenProtection);
         SourceInitialized += MainWindow_SourceInitialized;
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -90,6 +96,7 @@ public partial class MainWindow : Window
             _lastSnapshot = snapshot;
             _lastRefreshAt = now;
             _viewModel.Apply(snapshot);
+            ApplyProtection(snapshot);
             UpdateTrayTooltip(snapshot);
             await SaveQaArtifactsAndExitAsync(snapshot);
             return;
@@ -131,7 +138,9 @@ public partial class MainWindow : Window
             var snapshot = await _client.ReadRateLimitsAsync(timeout.Token);
             _lastSnapshot = snapshot;
             _lastRefreshAt = DateTimeOffset.Now;
+            if (_isExiting) return;
             _viewModel.Apply(snapshot);
+            ApplyProtection(snapshot);
             UpdateTrayTooltip(snapshot);
             ShowLowQuotaNotificationIfNeeded(snapshot);
 
@@ -143,7 +152,9 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _lastRefreshAt = DateTimeOffset.Now;
+            if (_isExiting) return;
             _viewModel.ApplyError(ToFriendlyError(ex));
+            ApplyProtection(null, true);
         }
     }
 
@@ -171,7 +182,7 @@ public partial class MainWindow : Window
         }
 
         if (!CodexWindowTracker.DockBadge(
-                _windowHandle, host, Width, Height,
+                _windowHandle, host, 82, 22,
                 _settings.HorizontalOffset, _settings.VerticalOffset))
         {
             _isDocked = false;
@@ -182,7 +193,7 @@ public partial class MainWindow : Window
 
         _isDocked = true;
         Opacity = 1;
-        _trayIcon.Visible = false;
+        _trayIcon.Visible = _settings.ProtectionEnabled;
     }
 
     private async Task SaveQaArtifactsAndExitAsync(QuotaSnapshot snapshot)
@@ -203,7 +214,9 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(directory);
         await SaveVisualAsync(this, outputPath);
 
+        QuotaPopup.PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.None;
         QuotaPopup.IsOpen = true;
+        await Task.Delay(400);
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         if (QuotaPopup.Child is FrameworkElement popupContent &&
             popupContent.ActualWidth > 0 && popupContent.ActualHeight > 0)
@@ -216,6 +229,17 @@ public partial class MainWindow : Window
         QuotaPopup.IsOpen = false;
         Opacity = originalOpacity;
 
+        var options = new ProtectionWindow(_settings, () => snapshot, CurrentStatus())
+        {
+            IsHitTestVisible = false,
+            ShowActivated = false,
+            Focusable = false
+        };
+        options.Show();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        await Task.Delay(200);
+        await SaveVisualAsync(options, Path.Combine(directory, $"{Path.GetFileNameWithoutExtension(outputPath)}-protection.png"));
+        options.Close();
         var hostRect = CodexWindowTracker.TryGetRect(_hostHandle, out var hostBounds) ? hostBounds : null;
         var badgeRect = CodexWindowTracker.TryGetRect(_windowHandle, out var badgeBounds) ? badgeBounds : null;
         var qa = new
@@ -302,6 +326,7 @@ public partial class MainWindow : Window
         var copy = new System.Windows.Controls.MenuItem { Header = "复制额度摘要", IsEnabled = _lastSnapshot is not null };
         copy.Click += (_, _) => CopyStatusSummary();
         menu.Items.Add(copy);
+        menu.Items.Add(CreateActionMenuItem("额度保护设置…", OpenProtection));
 
         var alignment = new System.Windows.Controls.MenuItem { Header = "微调显示位置" };
         alignment.Items.Add(CreateActionMenuItem("向左 1 像素", () => AdjustDock(-1, 0)));
@@ -328,7 +353,7 @@ public partial class MainWindow : Window
 
         var notification = new System.Windows.Controls.MenuItem
         {
-            Header = "低额度提醒（20%）",
+            Header = $"低额度提醒（{_settings.AlertPercent}%）",
             IsCheckable = true,
             IsChecked = _settings.LowQuotaNotifications
         };
@@ -419,6 +444,7 @@ public partial class MainWindow : Window
     private System.Windows.Forms.NotifyIcon CreateTrayIcon()
     {
         var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("额度保护设置…", null, (_, _) => Dispatcher.Invoke(OpenProtection));
         menu.Items.Add("立即刷新", null, (_, _) => Dispatcher.Invoke(async () => await RefreshAsync()));
         menu.Items.Add("复制额度摘要", null, (_, _) => Dispatcher.Invoke(CopyStatusSummary));
         var startupItem = new System.Windows.Forms.ToolStripMenuItem("开机自动启动")
@@ -426,7 +452,8 @@ public partial class MainWindow : Window
             Checked = IsStartupEnabled(),
             CheckOnClick = true
         };
-        startupItem.CheckedChanged += (_, _) => SetStartupEnabled(startupItem.Checked);
+        menu.Opening += (_, _) => startupItem.Checked = IsStartupEnabled();
+        startupItem.Click += (_, _) => SetStartupEnabled(startupItem.Checked);
         menu.Items.Add(startupItem);
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add("退出", null, (_, _) => Dispatcher.Invoke(ExitApplication));
@@ -489,7 +516,7 @@ public partial class MainWindow : Window
     private void UpdateTrayTooltip(QuotaSnapshot snapshot)
     {
         var minimum = snapshot.Windows.Min(x => x.RemainingPercent);
-        _trayIcon.Text = $"LiQuota · Codex 剩余 {minimum:0}%";
+        _trayIcon.Text = $"LiQuota · Codex 剩余 {minimum:0}% · {_protection.Status}";
     }
 
     private void ShowLowQuotaNotificationIfNeeded(QuotaSnapshot snapshot)
@@ -500,7 +527,7 @@ public partial class MainWindow : Window
         }
 
         var minimum = snapshot.Windows.MinBy(x => x.RemainingPercent);
-        if (minimum is null || minimum.RemainingPercent > 20)
+        if (minimum is null || minimum.RemainingPercent > _settings.AlertPercent)
         {
             return;
         }
@@ -512,29 +539,68 @@ public partial class MainWindow : Window
         }
 
         _lastNotificationKey = key;
-        var wasVisible = _trayIcon.Visible;
         _trayIcon.Visible = true;
         _trayIcon.BalloonTipTitle = "LiQuota 低额度提醒";
         _trayIcon.BalloonTipText = $"{minimum.Title}剩余 {minimum.RemainingPercent:0}%";
         _trayIcon.ShowBalloonTip(5000);
-        if (!wasVisible && _isDocked)
+    }
+
+    private void ApplyProtection(QuotaSnapshot? snapshot, bool failed = false)
+    {
+        _protection.Evaluate(_settings, snapshot, failed);
+        _refreshTimer.Interval = TimeSpan.FromSeconds(_protection.NextSeconds);
+        DrawRule();
+        if (failed) _trayIcon.Text = "LiQuota · 同步异常 · " + _protection.Status;
+    }
+
+    private void DrawRule()
+    {
+        GuardTitle.Text = "额度保护 · " + _protection.Status;
+        GuardDetail.Text = _settings.ProtectionEnabled
+            ? $"{Protection.ScopeText(_settings)} ≤ {_settings.Threshold}% 时停止任务"
+            : "仅显示额度，不限制任务";
+    }
+
+    private void GuardNotification(string message) =>
+        _trayIcon.ShowBalloonTip(7000, "LiQuota · 额度保护", message, System.Windows.Forms.ToolTipIcon.Info);
+
+    private string CurrentStatus()
+    {
+        var rows = Protection.Valid(_settings, _lastSnapshot, DateTimeOffset.Now);
+        var current = rows.MinBy(x => x.RemainingPercent);
+        return _protection.Status + "   ·   " + (current == null ? "等待有效额度" :
+            $"{current.Title}剩余 {current.RemainingPercent:0.#}%    {current.ResetsAt?.LocalDateTime:MM-dd HH:mm} 重置");
+    }
+    private void Guard_Click(object sender, RoutedEventArgs e) => OpenProtection();
+
+    private void OpenProtection()
+    {
+        if (_qaOutputPath != null) return;
+        QuotaPopup.IsOpen = false;
+        if (_options != null) { _options.Activate(); return; }
+        var options = new ProtectionWindow(_settings, () => _lastSnapshot, CurrentStatus());
+        _options = options;
+        try
         {
-            var hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
-            hideTimer.Tick += (_, _) =>
+            if (options.ShowDialog() != true || options.Result == null) return;
+            _settings = options.Result;
+            _lastNotificationKey = null;
+            _refreshTimer.Interval = TimeSpan.FromSeconds(_settings.CheckSeconds);
+            if (!_settings.ProtectionEnabled)
             {
-                hideTimer.Stop();
-                if (_isDocked)
-                {
-                    _trayIcon.Visible = false;
-                }
-            };
-            hideTimer.Start();
+                ApplyProtection(_lastSnapshot);
+                if (_lastSnapshot != null) UpdateTrayTooltip(_lastSnapshot);
+            }
+            else DrawRule();
+            _ = RefreshAsync();
         }
+        finally { _options = null; }
     }
 
     private void ExitApplication()
     {
         _isExiting = true;
+        _options?.Close();
         Close();
     }
 
@@ -552,6 +618,7 @@ public partial class MainWindow : Window
         _dockTimer.Stop();
         _client.AccountChanged -= Client_AccountChanged;
         SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
+        _protection.Dispose();
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
         _client.Dispose();
